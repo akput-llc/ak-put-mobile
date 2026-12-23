@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>АК-Путь | Анализатор напряжений</title>
+<style>
+  body { font-family: Arial, sans-serif; background:#f4f7f6; color:#222; margin:0; padding:10px; }
+  h1 { font-size:1.2em; text-align:center; color:#1a2a3a; }
+  .card { background:#fff; border-radius:12px; padding:12px; margin-bottom:10px; box-shadow:0 2px 8px rgba(0,0,0,.08); }
+  label { display:block; font-size:.85em; margin-top:8px; color:#555; }
+  input { width:100%; padding:8px; font-size:1em; border:1px solid #ccc; border-radius:8px; box-sizing:border-box; }
+  button { width:100%; padding:12px; font-size:1em; border:none; border-radius:10px; background:#0056b3; color:#fff; font-weight:bold; margin-top:10px; }
+  button:disabled { background:#999; }
+  .result { font-size:1.2em; font-weight:bold; text-align:center; margin:10px 0; }
+  canvas { width:100%; height:180px; background:#fff; border-radius:8px; }
+  .history { font-size:.8em; color:#444; max-height:120px; overflow-y:auto; }
+  .row { display:flex; gap:8px; }
+  .row > div { flex:1; }
+</style>
+</head>
+<body>
+
+<h1>АК-Путь | Анализатор напряжений</h1>
+
+<div class="card">
+  <div class="row">
+    <div>
+      <label>Температура закрепления, °C</label>
+      <input type="number" id="tZakr" value="25">
+    </div>
+    <div>
+      <label>Длина плети, м</label>
+      <input type="number" id="length" value="110">
+    </div>
+  </div>
+  <div class="row">
+    <div>
+      <label>K (МПа/Гц)</label>
+      <input type="number" id="K" value="0.5" step="0.01">
+    </div>
+    <div>
+      <label>F0 (Гц)</label>
+      <input type="number" id="F0" value="200">
+    </div>
+  </div>
+  <div class="row">
+    <div>
+      <label>Нижний фильтр, Гц</label>
+      <input type="number" id="filtLow" value="10">
+    </div>
+    <div>
+      <label>Верхний фильтр, Гц</label>
+      <input type="number" id="filtHigh" value="100">
+    </div>
+  </div>
+  <label>Температура рельса (пирометр), °C</label>
+  <input type="number" id="tRail" value="-35">
+  <button id="btnStart">🎤 Записать удар</button>
+</div>
+
+<div class="card">
+  <div class="result" id="result">Ожидание удара...</div>
+  <canvas id="spectrum"></canvas>
+</div>
+
+<div class="card">
+  <div class="history" id="history"></div>
+</div>
+
+<script>
+const btn = document.getElementById('btnStart');
+const resultEl = document.getElementById('result');
+const canvas = document.getElementById('spectrum');
+const ctx = canvas.getContext('2d');
+const historyEl = document.getElementById('history');
+
+let audioCtx, analyser, micStream;
+
+async function initMic() {
+  if (audioCtx) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  const source = audioCtx.createMediaStreamSource(micStream);
+  analyser = audioCtx.createAnalyser();
+  analyser.fftSize = 8192;
+  source.connect(analyser);
+}
+
+async function recordAndAnalyze() {
+  try {
+    await initMic();
+    btn.disabled = true;
+
+    const filtLow = parseFloat(document.getElementById('filtLow').value);
+    const filtHigh = parseFloat(document.getElementById('filtHigh').value);
+    const K = parseFloat(document.getElementById('K').value);
+    const F0 = parseFloat(document.getElementById('F0').value);
+    const tRail = parseFloat(document.getElementById('tRail').value);
+    const tZakr = parseFloat(document.getElementById('tZakr').value);
+
+    resultEl.textContent = 'Слушаю... Ударьте по рельсу!';
+    await new Promise(r => setTimeout(r, 800));
+
+    const bufferLength = analyser.frequencyBinCount;
+    const data = new Uint8Array(bufferLength);
+    analyser.getByteFrequencyData(data);
+
+    const sampleRate = audioCtx.sampleRate;
+    const nyquist = sampleRate / 2;
+
+    let maxAmp = 0, peakFreq = 0;
+    for (let j = 0; j < bufferLength; j++) {
+      const freq = j * nyquist / bufferLength;
+      if (freq < filtLow || freq > filtHigh) continue;
+      if (data[j] > maxAmp) {
+        maxAmp = data[j];
+        peakFreq = freq;
+      }
+    }
+
+    if (peakFreq === 0) {
+      resultEl.textContent = 'Удар не зафиксирован. Повторите.';
+      btn.disabled = false;
+      return;
+    }
+
+    const stressAcoustic = K * (peakFreq - F0);
+    const stressTemp = 2.5 * (tRail - tZakr);
+
+    resultEl.textContent = `Частота: ${peakFreq.toFixed(1)} Гц | σ акуст: ${stressAcoustic.toFixed(2)} МПа | σ темп: ${stressTemp.toFixed(2)} МПа`;
+    resultEl.style.color = Math.abs(stressAcoustic) > 100 ? 'red' : 'green';
+
+    drawSpectrum(data, nyquist, peakFreq, filtLow, filtHigh);
+
+    historyEl.innerHTML = `<div>${new Date().toLocaleTimeString()} | T=${tRail}°C | f=${peakFreq.toFixed(1)} Гц | σа=${stressAcoustic.toFixed(1)} | σт=${stressTemp.toFixed(1)}</div>` + historyEl.innerHTML;
+
+  } catch (e) {
+    resultEl.textContent = 'Ошибка: ' + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function drawSpectrum(data, nyquist, peakFreq, filtLow, filtHigh) {
+  const w = canvas.width = canvas.clientWidth;
+  const h = canvas.height = 180;
+  ctx.clearRect(0,0,w,h);
+  ctx.fillStyle = '#fff'; ctx.fillRect(0,0,w,h);
+  ctx.strokeStyle = '#0056b3'; ctx.beginPath();
+
+  const maxFreq = Math.min(nyquist, 500);
+  for (let i = 0; i < data.length; i++) {
+    const freq = i * nyquist / data.length;
+    if (freq > maxFreq) break;
+    const x = (freq / maxFreq) * w;
+    const y = h - (data[i] / 255) * h;
+    if (i === 0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+  }
+  ctx.stroke();
+
+  // Красная линия пика
+  const xPeak = (peakFreq / maxFreq) * w;
+  ctx.strokeStyle = 'red'; ctx.setLineDash([5,5]);
+  ctx.beginPath(); ctx.moveTo(xPeak,0); ctx.lineTo(xPeak,h); ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+btn.addEventListener('click', recordAndAnalyze);
+</script>
+</body>
+</html>
