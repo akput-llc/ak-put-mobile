@@ -7,75 +7,130 @@
 <style>
   body { font-family: Arial, sans-serif; background:#f4f7f6; color:#222; margin:0; padding:10px; }
   h1 { font-size:1.2em; text-align:center; color:#1a2a3a; }
+  h2 { font-size:1.1em; margin:10px 0; color:#1a2a3a; }
   .card { background:#fff; border-radius:12px; padding:12px; margin-bottom:10px; box-shadow:0 2px 8px rgba(0,0,0,.08); }
   label { display:block; font-size:.85em; margin-top:8px; color:#555; }
   input { width:100%; padding:8px; font-size:1em; border:1px solid #ccc; border-radius:8px; box-sizing:border-box; }
   button { width:100%; padding:12px; font-size:1em; border:none; border-radius:10px; background:#0056b3; color:#fff; font-weight:bold; margin-top:10px; }
   button:disabled { background:#999; }
-  .result { font-size:1.2em; font-weight:bold; text-align:center; margin:10px 0; }
+  .result { font-size:1.1em; font-weight:bold; text-align:center; margin:10px 0; }
   canvas { width:100%; height:180px; background:#fff; border-radius:8px; }
   .history { font-size:.8em; color:#444; max-height:120px; overflow-y:auto; }
   .row { display:flex; gap:8px; }
   .row > div { flex:1; }
+  .tabs { display:flex; gap:5px; margin-bottom:10px; }
+  .tab { flex:1; padding:8px; text-align:center; background:#e0e0e0; border-radius:8px; font-size:.9em; }
+  .tab.active { background:#0056b3; color:#fff; }
+  .hidden { display:none; }
 </style>
 </head>
 <body>
 
 <h1>АК-Путь | Анализатор напряжений</h1>
 
-<div class="card">
-  <div class="row">
-    <div>
-      <label>Температура закрепления, °C</label>
-      <input type="number" id="tZakr" value="25">
-    </div>
-    <div>
-      <label>Длина плети, м</label>
-      <input type="number" id="length" value="110">
-    </div>
-  </div>
-  <div class="row">
-    <div>
-      <label>K (МПа/Гц)</label>
-      <input type="number" id="K" value="0.5" step="0.01">
-    </div>
-    <div>
-      <label>F0 (Гц)</label>
-      <input type="number" id="F0" value="200">
-    </div>
-  </div>
-  <div class="row">
-    <div>
-      <label>Нижний фильтр, Гц</label>
-      <input type="number" id="filtLow" value="10">
-    </div>
-    <div>
-      <label>Верхний фильтр, Гц</label>
-      <input type="number" id="filtHigh" value="100">
-    </div>
-  </div>
-  <label>Температура рельса (пирометр), °C</label>
-  <input type="number" id="tRail" value="-35">
-  <button id="btnStart">🎤 Записать удар</button>
+<div class="tabs">
+  <div class="tab active" onclick="showTab('measure')">Измерение</div>
+  <div class="tab" onclick="showTab('history')">История</div>
+  <div class="tab" onclick="showTab('graph')">График</div>
 </div>
 
-<div class="card">
-  <div class="result" id="result">Ожидание удара...</div>
-  <canvas id="spectrum"></canvas>
+<!-- Вкладка "Измерение" -->
+<div id="tab-measure">
+  <div class="card">
+    <div class="row">
+      <div>
+        <label>Температура закрепления, °C</label>
+        <input type="number" id="tZakr" value="25">
+      </div>
+      <div>
+        <label>Длина плети, м</label>
+        <input type="number" id="length" value="110">
+      </div>
+    </div>
+    <div class="row">
+      <div>
+        <label>K (МПа/Гц)</label>
+        <input type="number" id="K" value="0.5" step="0.01">
+      </div>
+      <div>
+        <label>F0 (Гц)</label>
+        <input type="number" id="F0" value="200">
+      </div>
+    </div>
+    <div class="row">
+      <div>
+        <label>Нижний фильтр, Гц</label>
+        <input type="number" id="filtLow" value="10">
+      </div>
+      <div>
+        <label>Верхний фильтр, Гц</label>
+        <input type="number" id="filtHigh" value="100">
+      </div>
+    </div>
+    <div class="row">
+      <div>
+        <label>Температура рельса, °C</label>
+        <input type="number" id="tRail" value="-35">
+      </div>
+      <div>
+        <label>Попыток (усреднение)</label>
+        <input type="number" id="attempts" value="3">
+      </div>
+    </div>
+    <button id="btnStart">🎤 Записать серию ударов</button>
+    <button id="btnCalibrate">⚙️ Авто-калибровка K и F0</button>
+  </div>
+
+  <div class="card">
+    <div class="result" id="result">Ожидание удара...</div>
+    <canvas id="spectrum"></canvas>
+  </div>
 </div>
 
-<div class="card">
-  <div class="history" id="history"></div>
+<!-- Вкладка "История" -->
+<div id="tab-history" class="hidden">
+  <div class="card">
+    <h2>История замеров</h2>
+    <div class="history" id="history"></div>
+    <button id="btnCSV">💾 Экспорт в CSV</button>
+    <button id="btnClear">🗑 Очистить историю</button>
+    <button id="btnPrint">📄 Печать отчёта</button>
+  </div>
+</div>
+
+<!-- Вкладка "График" -->
+<div id="tab-graph" class="hidden">
+  <div class="card">
+    <h2>Сравнение методов</h2>
+    <canvas id="graph" height="300"></canvas>
+  </div>
 </div>
 
 <script>
 const btn = document.getElementById('btnStart');
+const btnCal = document.getElementById('btnCalibrate');
 const resultEl = document.getElementById('result');
 const canvas = document.getElementById('spectrum');
 const ctx = canvas.getContext('2d');
 const historyEl = document.getElementById('history');
+const graphCanvas = document.getElementById('graph');
 
 let audioCtx, analyser, micStream;
+let measurements = JSON.parse(localStorage.getItem('ak_put_measurements') || '[]');
+
+function showTab(name) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(t => {
+    if (t.textContent.toLowerCase().includes(name === 'measure' ? 'измер' : name === 'history' ? 'истор' : 'граф')) {
+      t.classList.add('active');
+    }
+  });
+  document.getElementById('tab-measure').classList.toggle('hidden', name !== 'measure');
+  document.getElementById('tab-history').classList.toggle('hidden', name !== 'history');
+  document.getElementById('tab-graph').classList.toggle('hidden', name !== 'graph');
+  if (name === 'history') renderHistory();
+  if (name === 'graph') renderGraph();
+}
 
 async function initMic() {
   if (audioCtx) return;
@@ -87,11 +142,12 @@ async function initMic() {
   source.connect(analyser);
 }
 
-async function recordAndAnalyze() {
+async function recordSeries() {
   try {
     await initMic();
     btn.disabled = true;
 
+    const attempts = parseInt(document.getElementById('attempts').value);
     const filtLow = parseFloat(document.getElementById('filtLow').value);
     const filtHigh = parseFloat(document.getElementById('filtHigh').value);
     const K = parseFloat(document.getElementById('K').value);
@@ -99,41 +155,60 @@ async function recordAndAnalyze() {
     const tRail = parseFloat(document.getElementById('tRail').value);
     const tZakr = parseFloat(document.getElementById('tZakr').value);
 
-    resultEl.textContent = 'Слушаю... Ударьте по рельсу!';
-    await new Promise(r => setTimeout(r, 800));
+    const freqs = [];
 
-    const bufferLength = analyser.frequencyBinCount;
-    const data = new Uint8Array(bufferLength);
-    analyser.getByteFrequencyData(data);
+    for (let i = 0; i < attempts; i++) {
+      resultEl.textContent = `Запись удара ${i+1} из ${attempts}...`;
+      await new Promise(r => setTimeout(r, 900));
 
-    const sampleRate = audioCtx.sampleRate;
-    const nyquist = sampleRate / 2;
+      const bufferLength = analyser.frequencyBinCount;
+      const data = new Uint8Array(bufferLength);
+      analyser.getByteFrequencyData(data);
 
-    let maxAmp = 0, peakFreq = 0;
-    for (let j = 0; j < bufferLength; j++) {
-      const freq = j * nyquist / bufferLength;
-      if (freq < filtLow || freq > filtHigh) continue;
-      if (data[j] > maxAmp) {
-        maxAmp = data[j];
-        peakFreq = freq;
+      const sampleRate = audioCtx.sampleRate;
+      const nyquist = sampleRate / 2;
+
+      let maxAmp = 0, peakFreq = 0;
+      for (let j = 0; j < bufferLength; j++) {
+        const freq = j * nyquist / bufferLength;
+        if (freq < filtLow || freq > filtHigh) continue;
+        if (data[j] > maxAmp) {
+          maxAmp = data[j];
+          peakFreq = freq;
+        }
       }
+      if (peakFreq > 0) freqs.push(peakFreq);
+      drawSpectrum(data, nyquist, peakFreq, filtLow, filtHigh);
     }
 
-    if (peakFreq === 0) {
+    if (freqs.length === 0) {
       resultEl.textContent = 'Удар не зафиксирован. Повторите.';
       btn.disabled = false;
       return;
     }
 
-    const stressAcoustic = K * (peakFreq - F0);
+    // Отбраковка выбросов
+    const mean = freqs.reduce((a,b)=>a+b,0)/freqs.length;
+    const std = Math.sqrt(freqs.reduce((a,b)=>a+(b-mean)**2,0)/freqs.length);
+    const filtered = freqs.filter(f => Math.abs(f - mean) < 2 * std);
+    const avgFreq = filtered.reduce((a,b)=>a+b,0)/filtered.length;
+
+    const stressAcoustic = K * (avgFreq - F0);
     const stressTemp = 2.5 * (tRail - tZakr);
 
-    resultEl.textContent = `Частота: ${peakFreq.toFixed(1)} Гц | σ акуст: ${stressAcoustic.toFixed(2)} МПа | σ темп: ${stressTemp.toFixed(2)} МПа`;
+    resultEl.textContent = `Частота: ${avgFreq.toFixed(1)} Гц | σ акуст: ${stressAcoustic.toFixed(2)} МПа | σ темп: ${stressTemp.toFixed(2)} МПа`;
     resultEl.style.color = Math.abs(stressAcoustic) > 100 ? 'red' : 'green';
 
-    drawSpectrum(data, nyquist, peakFreq, filtLow, filtHigh);
-
-    historyEl.innerHTML = `<div>${new Date().toLocaleTimeString()} | T=${tRail}°C | f=${peakFreq.toFixed(1)} Гц | σа=${stressAcoustic.toFixed(1)} | σт=${stressTemp.toFixed(1)}</div>` + historyEl.innerHTML;
+    // Сохраняем
+    const record = {
+      date: new Date().toLocaleString(),
+      tRail, tZakr, avgFreq,
+      stressAcoustic, stressTemp,
+      K, F0
+    };
+    measurements.push(record);
+    localStorage.setItem('ak_put_measurements', JSON.stringify(measurements));
+    renderHistory();
 
   } catch (e) {
     resultEl.textContent = 'Ошибка: ' + e.message;
@@ -149,7 +224,7 @@ function drawSpectrum(data, nyquist, peakFreq, filtLow, filtHigh) {
   ctx.fillStyle = '#fff'; ctx.fillRect(0,0,w,h);
   ctx.strokeStyle = '#0056b3'; ctx.beginPath();
 
-  const maxFreq = Math.min(nyquist, 500);
+  const maxFreq = Math.min(nyquist, 200);
   for (let i = 0; i < data.length; i++) {
     const freq = i * nyquist / data.length;
     if (freq > maxFreq) break;
@@ -159,14 +234,139 @@ function drawSpectrum(data, nyquist, peakFreq, filtLow, filtHigh) {
   }
   ctx.stroke();
 
-  // Красная линия пика
-  const xPeak = (peakFreq / maxFreq) * w;
-  ctx.strokeStyle = 'red'; ctx.setLineDash([5,5]);
-  ctx.beginPath(); ctx.moveTo(xPeak,0); ctx.lineTo(xPeak,h); ctx.stroke();
-  ctx.setLineDash([]);
+  if (peakFreq > 0 && peakFreq < maxFreq) {
+    const xPeak = (peakFreq / maxFreq) * w;
+    ctx.strokeStyle = 'red'; ctx.setLineDash([5,5]);
+    ctx.beginPath(); ctx.moveTo(xPeak,0); ctx.lineTo(xPeak,h); ctx.stroke();
+    ctx.setLineDash([]);
+  }
 }
 
-btn.addEventListener('click', recordAndAnalyze);
+function renderHistory() {
+  historyEl.innerHTML = '';
+  measurements.slice().reverse().forEach(m => {
+    historyEl.innerHTML += `<div>${m.date} | T=${m.tRail}°C | f=${m.avgFreq.toFixed(1)} Гц | σа=${m.stressAcoustic.toFixed(1)} | σт=${m.stressTemp.toFixed(1)}</div>`;
+  });
+}
+
+function renderGraph() {
+  const w = graphCanvas.width = graphCanvas.clientWidth;
+  const h = graphCanvas.height = 300;
+  const g = graphCanvas.getContext('2d');
+  g.clearRect(0,0,w,h);
+  g.fillStyle = '#fff'; g.fillRect(0,0,w,h);
+
+  if (measurements.length < 2) {
+    g.fillStyle = '#666'; g.font = '14px Arial';
+    g.fillText('Нужно минимум 2 замера', 20, 30);
+    return;
+  }
+
+  const temps = measurements.map(m => m.tRail);
+  const stressesA = measurements.map(m => m.stressAcoustic);
+  const stressesT = measurements.map(m => m.stressTemp);
+
+  const minT = Math.min(...temps), maxT = Math.max(...temps);
+  const minS = Math.min(...stressesA, ...stressesT) - 10;
+  const maxS = Math.max(...stressesA, ...stressesT) + 10;
+
+  const xScale = (t) => 40 + (t - minT) / (maxT - minT || 1) * (w - 60);
+  const yScale = (s) => h - 30 - (s - minS) / (maxS - minS || 1) * (h - 60);
+
+  // Оси
+  g.strokeStyle = '#ccc'; g.beginPath();
+  g.moveTo(40, 10); g.lineTo(40, h-30); g.lineTo(w-10, h-30); g.stroke();
+
+  // Температурный метод (зелёные точки)
+  g.fillStyle = 'green';
+  measurements.forEach(m => {
+    const x = xScale(m.tRail), y = yScale(m.stressTemp);
+    g.beginPath(); g.arc(x, y, 4, 0, 2*Math.PI); g.fill();
+  });
+
+  // Акустический метод (синие точки)
+  g.fillStyle = 'blue';
+  measurements.forEach(m => {
+    const x = xScale(m.tRail), y = yScale(m.stressAcoustic);
+    g.beginPath(); g.arc(x, y, 4, 0, 2*Math.PI); g.fill();
+  });
+
+  // Линия тренда акустики
+  if (measurements.length >= 2) {
+    const n = temps.length;
+    const sumX = temps.reduce((a,b)=>a+b,0);
+    const sumY = stressesA.reduce((a,b)=>a+b,0);
+    const sumXY = temps.reduce((a,b,i)=>a+b*stressesA[i],0);
+    const sumXX = temps.reduce((a,b)=>a+b*b,0);
+    const slope = (n*sumXY - sumX*sumY) / (n*sumXX - sumX*sumX);
+    const intercept = (sumY - slope*sumX) / n;
+
+    g.strokeStyle = 'blue'; g.beginPath();
+    const x1 = xScale(minT), y1 = yScale(slope*minT + intercept);
+    const x2 = xScale(maxT), y2 = yScale(slope*maxT + intercept);
+    g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+  }
+
+  g.fillStyle = '#666'; g.font = '12px Arial';
+  g.fillText('Зелёные — температурный метод', 50, 20);
+  g.fillStyle = 'blue';
+  g.fillText('Синие — акустический метод', 50, 40);
+}
+
+function exportCSV() {
+  if (measurements.length === 0) {
+    alert('История пуста.');
+    return;
+  }
+  let csv = 'Дата,T рельса,T закр.,Частота,σ акуст.,σ темп.,K,F0\n';
+  measurements.forEach(m => {
+    csv += `${m.date},${m.tRail},${m.tZakr},${m.avgFreq.toFixed(1)},${m.stressAcoustic.toFixed(2)},${m.stressTemp.toFixed(2)},${m.K},${m.F0}\n`;
+  });
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = 'ak_put_measurements.csv';
+  link.click();
+}
+
+function clearHistory() {
+  if (confirm('Очистить всю историю?')) {
+    measurements = [];
+    localStorage.removeItem('ak_put_measurements');
+    renderHistory();
+    renderGraph();
+  }
+}
+
+function calibrate() {
+  if (measurements.length < 2) {
+    alert('Нужно минимум 2 замера для калибровки.');
+    return;
+  }
+  const n = measurements.length;
+  const freqs = measurements.map(m => m.avgFreq);
+  const stresses = measurements.map(m => m.stressTemp);
+
+  const sumX = freqs.reduce((a,b)=>a+b,0);
+  const sumY = stresses.reduce((a,b)=>a+b,0);
+  const sumXY = freqs.reduce((a,b,i)=>a+b*stresses[i],0);
+  const sumXX = freqs.reduce((a,b)=>a+b*b,0);
+  const slope = (n*sumXY - sumX*sumY) / (n*sumXX - sumX*sumX);
+  const intercept = (sumY - slope*sumX) / n;
+  const F0 = -intercept / slope;
+
+  document.getElementById('K').value = slope.toFixed(3);
+  document.getElementById('F0').value = F0.toFixed(1);
+  alert(`K = ${slope.toFixed(3)} МПа/Гц, F0 = ${F0.toFixed(1)} Гц`);
+}
+
+btn.addEventListener('click', recordSeries);
+btnCal.addEventListener('click', calibrate);
+document.getElementById('btnCSV').addEventListener('click', exportCSV);
+document.getElementById('btnClear').addEventListener('click', clearHistory);
+document.getElementById('btnPrint').addEventListener('click', () => window.print());
+
+renderHistory();
 </script>
 </body>
 </html>
